@@ -15,6 +15,7 @@ import com.github.darmoise.lictor.core.HttpUrlTransport
 import com.github.darmoise.lictor.core.InstanceRegistry
 import com.github.darmoise.lictor.core.LicenseManager
 import com.github.darmoise.lictor.core.ManagerSettings
+import com.github.darmoise.lictor.core.OfferStore
 import com.github.darmoise.lictor.core.StateStore
 import java.io.File
 
@@ -45,6 +46,12 @@ public class Lictor private constructor(
      * day behind its issue time). The host may suggest checking the date and time.
      */
     public val clockWarning: Boolean get() = manager.clockWarning
+
+    /**
+     * The last known offer (price for the buy button) from the cache, or null when there is none. Read it at
+     * once and call [loadOffer] to refresh it. A missing offer must never block the buy button.
+     */
+    public val offer: Offer? get() = manager.offer
 
     public fun addListener(l: Listener) {
         manager.addListener(l)
@@ -79,6 +86,16 @@ public class Lictor private constructor(
         manager.importRuStore(invoiceId, purchaseId, onResult)
     }
 
+    /**
+     * Refreshes [offer] from the server when the cache is older than 10 minutes. Needs no license and no device
+     * key. The callback gets the current offer (the cached one when the request failed, or null), on the main
+     * thread. Calls made at the same time share one request. Do not call it in a loop: the server allows 120
+     * requests per hour from one IP address.
+     */
+    public fun loadOffer(onResult: ((Offer?) -> Unit)? = null) {
+        manager.loadOffer(onResult)
+    }
+
     /** Takes the device slot back after [LicenseState.Revoked] with `reclaimable = true`, without an e-mail. */
     public fun reclaim(onResult: ((LictorError?) -> Unit)? = null) {
         manager.reclaim(onResult)
@@ -97,6 +114,9 @@ public class Lictor private constructor(
         public fun onLicenseChanged(state: LicenseState) {}
 
         public fun onFlowChanged(flow: FlowState) {}
+
+        /** The offer changed or was erased (null). Not called when a refresh returns the same offer. */
+        public fun onOfferChanged(offer: Offer?) {}
     }
 
     public companion object {
@@ -128,6 +148,7 @@ public class Lictor private constructor(
                     store = StateStore(File(app.noBackupFilesDir, "lictor")),
                     scheduler = scheduler,
                     notifier = MainThreadNotifier(),
+                    offerStore = OfferStore(File(app.noBackupFilesDir, "lictor")),
                 )
                 val tracker = ForegroundTracker(scheduler, manager)
                 (app as? Application)?.registerActivityLifecycleCallbacks(LifecycleBridge(tracker))

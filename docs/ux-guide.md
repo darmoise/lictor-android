@@ -22,6 +22,16 @@ The library has no UI. This guide says what each state means for the host's scre
 | `ClockInvalid` | premium off; point to the clock | "Check the date and time of your phone." |
 | any state with `clockWarning` | optional hint | "Check the date and time of your phone." |
 
+## Price on the button
+
+Show the price the server publishes (`lictor.offer?.formatPrice()`), and the plain text when there is none:
+
+- with a price: "Unlock Premium - 100,00 ₽"
+- without a price: "Unlock Premium"
+
+Rules: the button works with or without the price. Never show "Free", 0 or a placeholder when the price is missing.
+Never show the user an error about loading the price. The final price is shown on the payment page.
+
 ## Flow screens
 
 | `FlowState` | what to show | sample text |

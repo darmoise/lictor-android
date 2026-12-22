@@ -5,6 +5,7 @@ import com.github.darmoise.lictor.FlowState
 import com.github.darmoise.lictor.LicenseState
 import com.github.darmoise.lictor.Lictor
 import com.github.darmoise.lictor.LictorError
+import com.github.darmoise.lictor.Offer
 import com.github.darmoise.lictor.RevokedReason
 import com.github.darmoise.lictor.normalizeActivationCode
 import java.security.MessageDigest
@@ -37,6 +38,7 @@ internal class LicenseManager(
     private val notifier: Notifier,
     private val randomBytes: (ByteArray) -> Unit = { java.security.SecureRandom().nextBytes(it) },
     private val onInternalError: (Throwable) -> Unit = {},
+    private val offerStore: OfferStore = OfferStore(null),
 ) : ForegroundTracker.Listener {
 
     private class Snapshot(val persisted: PersistedState, val payload: TokenPayload?)
@@ -68,6 +70,12 @@ internal class LicenseManager(
 
     @Volatile private var flowState: FlowState
 
+    /** The cached offer; written by the worker only (and once in the constructor). */
+    @Volatile private var cachedOffer: StoredOffer?
+    private val offerLock = Any()
+    private var offerWaiters = ArrayList<((Offer?) -> Unit)?>()
+    private var offerQueued = false
+
     // Worker-only fields.
     private var devVerified = false
     private var healthChecked = false
@@ -84,6 +92,8 @@ internal class LicenseManager(
     init {
         // Synchronous part: load the file and verify the stored token once.
         keyState = store.load()
+        cachedOffer = offerStore.load(settings.appId, settings.origin)
+            ?.takeIf { it.offer.productId == settings.product }
         keys.attach(keyUsage)
         var payload: TokenPayload? = null
         val token = keyState.token
@@ -118,6 +128,7 @@ internal class LicenseManager(
     val state: LicenseState get() = currentState()
     val flow: FlowState get() = flowState
     val clockWarning: Boolean get() = currentClockWarning()
+    val offer: Offer? get() = cachedOffer?.offer
 
     fun addListener(l: Lictor.Listener) {
         listeners.addIfAbsent(l)
@@ -220,6 +231,87 @@ internal class LicenseManager(
     }
 
     fun reclaim(callback: ((LictorError?) -> Unit)?) = operation(callback) { doReclaim() }
+
+    /**
+     * Refreshes the offer when the cache is older than 10 minutes. Calls made while a load is queued or
+     * running share one request. The callback gets the cached offer, or null when there is none.
+     */
+    fun loadOffer(callback: ((Offer?) -> Unit)?) {
+        val start = synchronized(offerLock) {
+            offerWaiters.add(callback)
+            val first = !offerQueued
+            offerQueued = true
+            first
+        }
+        if (start) post { runOfferLoad() }
+    }
+
+    private fun runOfferLoad() {
+        try {
+            refreshOffer()
+        } catch (e: Exception) {
+            onInternalError(e)
+        } finally {
+            val waiters = synchronized(offerLock) {
+                val w = offerWaiters
+                offerWaiters = ArrayList()
+                offerQueued = false
+                w
+            }
+            val result = cachedOffer?.offer
+            for (w in waiters) if (w != null) notifier.post { w(result) }
+        }
+    }
+
+    private fun refreshOffer() {
+        val now = nowSec()
+        val cached = cachedOffer
+        // A fetch time in the future means the clock moved: the cache counts as stale.
+        if (cached != null && now >= cached.fetchedAt && now - cached.fetchedAt < OFFER_TTL_SEC) return
+        val r = api.offer(settings.appId)
+        when {
+            r.status == 200 -> {
+                val offer = parseOffer(r.json) ?: return
+                if (offer.productId != settings.product) {
+                    setOffer(null, now)
+                } else {
+                    setOffer(offer, now)
+                }
+            }
+            r.status == 400 && r.errorCode == "unknown_app" -> setOffer(null, now)
+            // Network failures, 5xx, 429, 404 and anything else keep the cache.
+        }
+    }
+
+    private fun parseOffer(json: org.json.JSONObject?): Offer? {
+        if (json == null) return null
+        val productId = json.stringOrNull("product_id") ?: return null
+        val price = json.stringOrNull("price") ?: return null
+        val currency = json.stringOrNull("currency") ?: return null
+        val description = json.stringOrNull("description") ?: return null
+        if (!OFFER_PRICE_RE.matches(price) || !OFFER_CURRENCY_RE.matches(currency)) return null
+        return Offer(productId, price, currency, description)
+    }
+
+    /** Replaces the cache (null erases it) and notifies the listeners when the offer itself changed. */
+    private fun setOffer(offer: Offer?, now: Long) {
+        val before = cachedOffer?.offer
+        if (offer == null) {
+            if (cachedOffer != null) {
+                cachedOffer = null
+                offerStore.clear()
+            }
+        } else {
+            val stored = StoredOffer(offer, now, settings.appId, settings.origin)
+            cachedOffer = stored
+            offerStore.save(stored)
+        }
+        if (before != offer) {
+            notifier.post {
+                for (l in listeners) l.onOfferChanged(offer)
+            }
+        }
+    }
 
     // ---- worker plumbing ----
 
@@ -600,6 +692,9 @@ internal class LicenseManager(
     private companion object {
         const val VERIFIER_BYTES = 32
         const val MAX_LABEL_RUNES = 32
+        const val OFFER_TTL_SEC = 10 * 60L
+        val OFFER_PRICE_RE = Regex("^[0-9]{1,9}(\\.[0-9]{1,2})?$")
+        val OFFER_CURRENCY_RE = Regex("^[A-Z]{3}$")
         val INVOICE_RE = Regex("^[0-9]{1,20}$")
         val UUID_RE = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
     }

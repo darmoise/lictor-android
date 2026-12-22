@@ -62,6 +62,31 @@ starts the polling session. The link carries no secret.
   signed with the device key. If the device clock is off, the library retries once with the server's time and
   otherwise reports `CLOCK`.
 
+## Price on the button
+
+The server publishes the price of the app's product, so the buy button can show it:
+
+```kotlin
+button.text = lictor.offer?.let { "Unlock Premium - ${it.formatPrice()}" } ?: "Unlock Premium"   // cached value, at once
+lictor.loadOffer { offer -> /* null when there is no price */ button.text = label(offer) }       // refresh
+// or react to changes: Lictor.Listener.onOfferChanged(offer: Offer?)
+```
+
+- `lictor.offer` reads the cache and never blocks. `loadOffer` asks `GET /v1/offer?app_id=...` when the cache is older
+  than 10 minutes; calls made at the same time share one request. It needs no license, device key or token, and the
+  library does not call it by itself: call it when your offer screen opens, not in a loop. The server allows 120
+  requests per hour from one IP address.
+- The button must work without a price. If there is no cache and the request fails, `offer` stays `null`; show the
+  button without a price and do not show an error. The request does not check the protocol version and treats any
+  unexpected answer as "no price". An older server without the endpoint (404) simply has no price.
+- The price is informative. The amount charged is set by the server and shown on the payment page.
+- `formatPrice(locale)` gives two decimals and no thousands separator, with the decimal separator of the locale.
+  Currency symbols: RUB `₽`, USD `$`, EUR `€`, KZT `₸`, UAH `₴`, BYN `Br`, GBP `£`; every other currency
+  is shown by its code. Russian, Ukrainian, Belarusian and Kazakh locales and locales with a decimal comma put the
+  symbol after the number with a no-break space ("100,00 ₽", "9,99 €"); other locales put it before the number
+  ("$9.99", "CHF 9.99"). A host that wants another format can use `offer.price` and `offer.currency` directly.
+- An answer for another product, or `unknown_app`, erases the cache; network errors, 5xx, 429 and 404 keep it.
+
 ## RuStore import
 
 The library does not depend on the RuStore SDK. The host reads the identifiers with the RuStore payments SDK
@@ -87,6 +112,10 @@ a running flow, the flow kind and start time, the revocation marker, the time of
 - The file is not encrypted. A token without the private key of the device is useless for an unmodified library on
   another device. The server's `/v1/refresh` does not require a device signature: the holder of a token whose `dev`
   matches the request key can renew it. The conclusion of the threat model does not change.
+
+`noBackupFilesDir/lictor/offer.json` is the offer cache (app id, server origin, product id, price, currency,
+description and the time of the fetch), written the same way. It holds no token and no device data. A cache that
+belongs to another app id or server, or a damaged file, is treated as empty.
 
 ## Logging
 

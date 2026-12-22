@@ -9,6 +9,7 @@ import com.github.darmoise.lictor.ImmediateNotifier
 import com.github.darmoise.lictor.JdkDeviceKey
 import com.github.darmoise.lictor.LicenseState
 import com.github.darmoise.lictor.Lictor
+import com.github.darmoise.lictor.Offer
 import com.github.darmoise.lictor.LictorError
 import com.github.darmoise.lictor.Recorded
 import com.github.darmoise.lictor.TokenMinter
@@ -21,7 +22,7 @@ import java.io.IOException
 internal const val DAY = 86400L
 
 /** A manager wired to fakes with virtual time. [restart] simulates a new process on the same state file. */
-internal class Harness(dir: File, private val graceDays: Int = 14) {
+internal class Harness(private val dir: File, private val graceDays: Int = 14) {
     val sched = FakeScheduler()
     val http = FakeHttp()
     val keys = FakeKeyProvider()
@@ -29,8 +30,10 @@ internal class Harness(dir: File, private val graceDays: Int = 14) {
     val minter = TokenMinter.vectorKey()
     val errors = mutableListOf<Throwable>()
     val store = StateStore(dir)
+    val offerStore = OfferStore(dir)
     val licenseEvents = mutableListOf<LicenseState>()
     val flowEvents = mutableListOf<FlowState>()
+    val offerEvents = mutableListOf<Offer?>()
     lateinit var manager: LicenseManager
     lateinit var tracker: ForegroundTracker
     private var randomCounter = 0
@@ -50,6 +53,10 @@ internal class Harness(dir: File, private val graceDays: Int = 14) {
         override fun onFlowChanged(flow: FlowState) {
             flowEvents += flow
         }
+
+        override fun onOfferChanged(offer: Offer?) {
+            offerEvents += offer
+        }
     }
 
     init {
@@ -63,6 +70,7 @@ internal class Harness(dir: File, private val graceDays: Int = 14) {
             ApiClient(http), keys, sched, urls, store, sched, ImmediateNotifier(),
             randomBytes = { b -> randomCounter++; for (i in b.indices) b[i] = (randomCounter * 31 + i).toByte() },
             onInternalError = { errors += it },
+            offerStore = offerStore,
         )
         tracker = ForegroundTracker(sched, manager)
         manager.addListener(listener)

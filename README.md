@@ -84,6 +84,9 @@ App.lictor.startRestore { error -> if (error != null) showError(error) }    // e
 App.lictor.activateWithCode(userInput) { error -> /* null = success */ }     // "XXXX-XXXX" from the page or e-mail
 App.lictor.reclaim { error -> /* after Revoked(DEVICE, reclaimable = true) */ }
 App.lictor.importRuStore(invoiceId, purchaseId) { error -> /* RuStore purchase, no e-mail */ }
+
+App.lictor.offer?.formatPrice()                         // price for the buy button from the cache, or null
+App.lictor.loadOffer { offer -> /* refresh; null = no price */ }
 ```
 
 All methods return at once and are safe to call on the main thread. Callbacks and listeners run on the main thread;
@@ -179,7 +182,8 @@ Texts and screens for the host app: [docs/ux-guide.md](docs/ux-guide.md).
 - Token check on pure Kotlin Ed25519 (`BigInteger`), the same code on every API level. One check takes about 10 ms on a warm desktop JVM (measure on your lowest supported device);
   the result is cached while the token string is unchanged.
 - The device key is ECDSA P-256 in the Android Keystore (non-exportable). The token is bound to it.
-- State is stored in `noBackupFilesDir`, so Auto Backup does not copy it.
+- State and the price cache are stored in `noBackupFilesDir`, so Auto Backup does not copy them.
+- The price request (`GET /v1/offer`) does not check the protocol version; any unexpected answer means "no price".
 - One background daemon thread; no WorkManager, no services. Renewal and polling run when the app comes to the foreground.
 - No logging at all. The token, the verifier and activation codes are never written anywhere except the state file.
 - HTTPS only. The server public key is part of the app configuration; no pinning, no trust on first use.

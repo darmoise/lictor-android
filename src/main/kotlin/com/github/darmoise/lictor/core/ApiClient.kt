@@ -4,6 +4,7 @@ import com.github.darmoise.lictor.FlowKind
 import com.github.darmoise.lictor.LictorError
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URLEncoder
 
 /**
  * A server answer. [status] is 0 for network failures. The error fields come from
@@ -24,6 +25,8 @@ internal class ApiResponse(val status: Int, val json: JSONObject?) {
 internal class ApiClient(private val http: Http) {
 
     fun health(): ApiResponse = call { http.get("/v1/health") }
+
+    fun offer(appId: String): ApiResponse = call { http.get("/v1/offer?app_id=" + URLEncoder.encode(appId, "UTF-8")) }
 
     fun flowStart(appId: String, kind: FlowKind, challenge: String, label: String?): ApiResponse =
         post(
