@@ -44,6 +44,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" --generate-notes \
-            "dist/lictor-android-${TAG}.aar" \
-            dist/SHA256SUMS
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # The release already exists (for example it was created by hand): attach the files to it.
+            gh release upload "$TAG" "dist/lictor-android-${TAG}.aar" dist/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" --generate-notes \
+              "dist/lictor-android-${TAG}.aar" \
+              dist/SHA256SUMS
+          fi
