@@ -57,7 +57,11 @@ class P256SpkiTest {
     @Test
     fun convertsJdkKeysIncludingLeadingZeros() {
         var shortCoordinates = 0
-        repeat(400) {
+        var checked = 0
+        // A zero leading byte shows up in about 1 of 128 keys, so keep generating until the path was exercised
+        // (at least 400 keys, at most 20000: the chance of never seeing one is negligible).
+        while ((checked < 400 || shortCoordinates == 0) && checked < 20000) {
+            checked++
             val pair = com.github.darmoise.lictor.JdkDeviceKey.newPair()
             val w = (pair.public as java.security.interfaces.ECPublicKey).w
             val raw = P256Spki.toRawPoint(spkiOf(pair.public))
@@ -68,7 +72,6 @@ class P256SpkiTest {
             assertArrayEquals(raw, P256Spki.fromCoordinates(w.affineX, w.affineY))
             if (w.affineX.bitLength() <= 248 || w.affineY.bitLength() <= 248) shortCoordinates++
         }
-        // Coordinates with a zero leading byte show up in about 1 of 128 keys; make sure the path was exercised.
         assertTrue("short coordinates seen: $shortCoordinates", shortCoordinates > 0)
     }
 
