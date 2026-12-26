@@ -115,7 +115,8 @@ fun Lictor.licenseFlow(): Flow<LicenseState> = callbackFlow {
 ### Return from the browser (App Link)
 
 After payment or restore, the server pages show an "Open the app" button that points to
-`https://license.example.com/open`. Declare it in the host manifest with `autoVerify`:
+`https://license.example.com/open/<appId>`, where `<appId>` is the same `appId` that you pass to `Lictor.create` and that
+is configured in `LICTOR_APPS` on the server (lower case). Declare it in the host manifest with `autoVerify`:
 
 ```xml
 <activity android:name=".MainActivity" android:exported="true">
@@ -123,12 +124,25 @@ After payment or restore, the server pages show an "Open the app" button that po
         <action android:name="android.intent.action.VIEW" />
         <category android:name="android.intent.category.DEFAULT" />
         <category android:name="android.intent.category.BROWSABLE" />
-        <data android:scheme="https" android:host="license.example.com" android:path="/open" />
+        <data android:scheme="https" android:host="license.example.com" android:path="/open/app1" />
     </intent-filter>
 </activity>
 ```
 
-Keep `android:path="/open"`: without it the `/f/...` page link would open the app itself instead of the browser.
+Keep `android:path="/open/<appId>"` as an exact path (not `pathPrefix`): without it the `/f/...` page link would open
+the app itself instead of the browser. If one server serves two apps, each app declares only its own path
+(`/open/app1` in the first app, `/open/app2` in the second), so every "Open the app" button opens the right app.
+
+Earlier versions of this guide used the plain `/open` path. The server still serves `/open`, but its pages now link to
+`/open/<appId>`, which a manifest with `android:path="/open"` does not match: in an already installed app with the old
+manifest the link opens in the browser instead of the app. Nothing is lost, because the library polls the server when
+the app returns to the foreground. During the transition you can declare both paths in the intent filter:
+
+```xml
+<data android:scheme="https" android:host="license.example.com" android:path="/open" />
+<data android:scheme="https" android:host="license.example.com" android:path="/open/app1" />
+```
+
 The server must publish a matching `/.well-known/assetlinks.json`; how it is derived from the server's app settings is
 described in the [server documentation](https://github.com/darmoise/lictor-server). The library needs no code for the
 return: when the app comes to the foreground, it polls the server for the result.

@@ -31,7 +31,7 @@ activity), after `create`, and on `checkNow()`:
 2. The token renewal policy runs (see below).
 3. Listeners get `onLicenseChanged` when the state changed with time (for example `Active` to `Grace`).
 
-Return from the browser through the App Link (`https://<server>/open`) simply brings the app to the foreground and
+Return from the browser through the App Link (`https://<server>/open/<appId>`, the exact path of this app; the plain `/open` is the legacy form) simply brings the app to the foreground and
 starts the polling session. The link carries no secret.
 
 ### Renewal policy
